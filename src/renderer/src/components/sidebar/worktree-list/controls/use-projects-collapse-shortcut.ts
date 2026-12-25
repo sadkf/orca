@@ -1,16 +1,9 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef } from 'react'
-import { createKeyboardDoubleTapReader } from '@/hooks/app-commands/keyboard-double-tap-reader'
-import { getKeybindingContext } from '@/lib/app-commands/app-command-handlers'
 import { currentWindowProjectScope } from '@/lib/workspace/ownership/window-ownership-client'
 import { useAppStore } from '@/store/index'
 import { appStoreActions } from '@/store/actions'
 import { selectRailPageHidesWorkspaceList } from '@/components/app-rail/app-rail-layout'
-import { addAppKeyListener, removeAppKeyListener } from '@/lib/keyboard/app-keyboard-router'
-import { textFieldClaimsActionKey } from '@/lib/keyboard/text-field-shortcut-policy'
-import { getShortcutPlatform } from '@/lib/keyboard/shortcut-platform'
 import { hasVisibleOverlay } from '@/lib/overlay-interaction/visible-overlay'
-import { showTerminalShortcutCaptureNotification } from '@/lib/notifications/terminal-shortcut-capture-notification'
-import { keybindingMatchesAction } from '../../../../../../shared/keybindings/matching'
 import {
   areAllProjectsCollapsed,
   getRenderedProjectCollapseKeys,
@@ -18,8 +11,7 @@ import {
 } from '../listing/project-collapse-all'
 import { cancelPendingProjectsReveal } from '../navigation/pending-reveal-inputs'
 import { computeUnmountedSidebarRows } from '../listing/visible-worktrees'
-
-const ACTION_ID = 'sidebar.projects.toggleCollapse'
+import { useSidebarCollapseShortcut } from '../../use-sidebar-collapse-shortcut'
 
 type Toggle = () => void
 type RegisterToggle = (toggle: Toggle | null) => () => void
@@ -67,60 +59,19 @@ function resolveProjectsToggle(mounted: Toggle | null | undefined): Toggle | nul
 export function useProjectsShortcutGate(enabled: boolean): RegisterToggle {
   // Undefined until the list mounts, null when the mounted list has no eligible headers.
   const shortcut = useRef<Toggle | null | undefined>(undefined)
+  const resolveToggle = useCallback(() => resolveProjectsToggle(shortcut.current), [])
+  useSidebarCollapseShortcut('sidebar.projects.toggleCollapse', enabled, resolveToggle)
   useLayoutEffect(() => {
     if (!enabled) {
       return
     }
-    const { readKeyDown, readKeyUp, reset } = createKeyboardDoubleTapReader()
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.isComposing ||
-        event.key === 'Process' ||
-        event.getModifierState('AltGraph')
-      ) {
-        return
-      }
-      const detected = readKeyDown(event)
-      const input = detected ? { doubleTapModifier: detected.modifier } : event
-      const { keybindings, settings } = useAppStore.getState()
-      const platform = getShortcutPlatform()
-      const context = getKeybindingContext(event.target)
-      const terminalShortcutPolicy = settings?.terminalShortcutPolicy
-      if (
-        !keybindingMatchesAction(ACTION_ID, input, platform, keybindings, {
-          context,
-          terminalShortcutPolicy
-        }) ||
-        textFieldClaimsActionKey(event, ACTION_ID)
-      ) {
-        return
-      }
-      const toggle = resolveProjectsToggle(shortcut.current)
-      if (!toggle) {
-        return
-      }
-      event.preventDefault()
-      event.stopPropagation()
-      if (context === 'terminal' && (terminalShortcutPolicy ?? 'orca-first') === 'orca-first') {
-        showTerminalShortcutCaptureNotification({ actionId: ACTION_ID, platform, keybindings })
-      }
-      toggle()
-    }
-    addAppKeyListener('keydown', onKeyDown)
-    addAppKeyListener('keyup', readKeyUp)
-    window.addEventListener('blur', reset)
     const unsubscribeGuestShortcut = window.api.ui.onToggleProjectsCollapse?.(() =>
-      resolveProjectsToggle(shortcut.current)?.()
+      resolveToggle()?.()
     )
     return () => {
       unsubscribeGuestShortcut?.()
-      removeAppKeyListener('keydown', onKeyDown)
-      removeAppKeyListener('keyup', readKeyUp)
-      window.removeEventListener('blur', reset)
     }
-  }, [enabled])
+  }, [enabled, resolveToggle])
   return useCallback((toggle: Toggle | null) => {
     shortcut.current = toggle
     return () => {

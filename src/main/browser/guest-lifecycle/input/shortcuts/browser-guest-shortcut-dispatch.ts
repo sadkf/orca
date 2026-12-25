@@ -100,6 +100,11 @@ export function forwardGuestShortcutInput(
   // Why: non-primary guest chords stay on the page; primary app chords retain guest precedence.
   const primaryModifier = process.platform === 'darwin' ? 'meta' : 'control'
   const primaryDoubleTap = process.platform === 'darwin' ? 'Cmd' : 'Ctrl'
+  const replayBotRows =
+    !mayBeAltGraph &&
+    !textInputOwnsComposition(input) &&
+    !shortcutProducesText(input, process.platform) &&
+    keybindingMatchesAction('sidebar.bots.toggleAllRows', input, process.platform, keybindings)
   const matchesPlugins =
     !mayBeAltGraph &&
     (hasModifier(input, primaryModifier) || input.doubleTapModifier === primaryDoubleTap) &&
@@ -146,6 +151,7 @@ export function forwardGuestShortcutInput(
     if (
       forwardsDictation ||
       replayRightSidebar ||
+      replayBotRows ||
       matchesPlugins ||
       action?.type === 'toggleLeftSidebar' ||
       // Why: Orca claims a held tab or worktree chord on every repeat but acts once, so repeats never reach the page.
@@ -273,6 +279,7 @@ export function forwardGuestShortcutInput(
     renderer.send('ui:dictationKeyDown')
   } else if (
     replayRightSidebar ||
+    replayBotRows ||
     matchesPlugins ||
     matchesGuestTabShortcut(
       input,
